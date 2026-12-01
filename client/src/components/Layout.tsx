@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuthStore } from '../store/auth'
 import { useConfigStore } from '../store/config'
 import { THEME_COLOR_OPTIONS, useThemeStore } from '../store/theme'
+import { useThemeFloatingFab } from '../hooks/useThemeFloatingFab'
 import { formatCompanyName } from '../utils/text'
 
 export default function Layout() {
@@ -27,6 +28,19 @@ export default function Layout() {
     sistema: false
   })
   const themePaletteRef = useRef<HTMLDivElement | null>(null)
+  const {
+    touchLayout,
+    hidden: themeFabHidden,
+    dragging: themeFabDragging,
+    fabStyle: themeFabStyle,
+    hideFab: hideThemeFab,
+    showFab: showThemeFab,
+    resetPosition: resetThemeFabPosition,
+    onDragHandlePointerDown,
+    onDragHandlePointerMove,
+    onDragHandlePointerUp,
+    onDragHandlePointerCancel,
+  } = useThemeFloatingFab()
   const closeMobileMenu = () => setMobileMenuOpen(false)
   const currentThemeOption = THEME_COLOR_OPTIONS.find((option) => option.value === color) ?? THEME_COLOR_OPTIONS[0]
   const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN'
@@ -274,6 +288,41 @@ export default function Layout() {
       </div>
     )
   }
+
+  const renderThemeModeToggle = (className = 'view-toggle floating-theme-toggle') => (
+    <div className={className} aria-label="Selector de modo de tema">
+      <button
+        type="button"
+        className={`toggle-btn icon-toggle-btn ${theme === 'light' ? 'active' : ''}`}
+        onClick={() => setMode('light')}
+        aria-label="Usar tema claro"
+        title="Tema claro"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2"></path>
+          <path d="M12 20v2"></path>
+          <path d="m4.93 4.93 1.41 1.41"></path>
+          <path d="m17.66 17.66 1.41 1.41"></path>
+          <path d="M2 12h2"></path>
+          <path d="M20 12h2"></path>
+          <path d="m6.34 17.66-1.41 1.41"></path>
+          <path d="m19.07 4.93-1.41 1.41"></path>
+        </svg>
+      </button>
+      <button
+        type="button"
+        className={`toggle-btn icon-toggle-btn ${theme === 'dark' ? 'active' : ''}`}
+        onClick={() => setMode('dark')}
+        aria-label="Usar tema oscuro"
+        title="Tema oscuro"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M12 3a6 6 0 1 0 9 9 9 9 0 1 1-9-9z"></path>
+        </svg>
+      </button>
+    </div>
+  )
 
   const renderThemePalette = (mobile = false) => (
     <div className={mobile ? 'theme-color-picker theme-color-picker-mobile' : 'theme-color-picker'} aria-label="Selector de color del tema">
@@ -653,6 +702,24 @@ export default function Layout() {
                 ))}
               </div>
 
+              <div className="mobile-theme-panel">
+                <div className="mobile-theme-panel-header">
+                  <div className="mobile-theme-panel-title">Tema visual</div>
+                  <div className="mobile-theme-panel-subtitle">Claro, oscuro y color sin usar el botón flotante</div>
+                </div>
+                {renderThemeModeToggle('view-toggle mobile-theme-toggle')}
+                {renderThemePalette(true)}
+                {themeFabHidden ? (
+                  <button type="button" className="floating-theme-panel-btn" onClick={showThemeFab}>
+                    Mostrar botón flotante de tema
+                  </button>
+                ) : (
+                  <button type="button" className="floating-theme-panel-btn ghost" onClick={hideThemeFab}>
+                    Ocultar botón flotante en pantalla
+                  </button>
+                )}
+              </div>
+
               <div className="mobile-menu-session">
                 <div className="mobile-menu-session-info">
                   {!isAdmin && <span className="mobile-menu-card-icon">{renderMobileMenuIcon('user')}</span>}
@@ -686,79 +753,114 @@ export default function Layout() {
       <main className="main">
         <Outlet />
       </main>
-      <div className="floating-theme theme-palette-scope" ref={themePaletteRef}>
-        {themePaletteOpen && (
-          <div className="floating-theme-panel">
-            <div className="floating-theme-panel-header">
-              <div className="floating-theme-panel-title">Tema visual</div>
-              <div className="floating-theme-panel-subtitle">Modo claro u oscuro y color del sistema</div>
+      {!themeFabHidden && (
+        <div
+          className={`floating-theme theme-palette-scope${touchLayout ? ' floating-theme--touch' : ''}${themeFabDragging ? ' floating-theme--dragging' : ''}`}
+          ref={themePaletteRef}
+          style={themeFabStyle}
+        >
+          {themePaletteOpen && (
+            <div className="floating-theme-panel">
+              <div className="floating-theme-panel-header">
+                <div className="floating-theme-panel-title">Tema visual</div>
+                <div className="floating-theme-panel-subtitle">
+                  {touchLayout ? 'Arrastra ⋮⋮ para mover el botón' : 'Modo claro u oscuro y color del sistema'}
+                </div>
+              </div>
+              {renderThemeModeToggle()}
+              {renderThemePalette()}
+              {touchLayout && (
+                <div className="floating-theme-panel-foot">
+                  <button type="button" className="floating-theme-panel-btn ghost" onClick={resetThemeFabPosition}>
+                    Restaurar posición
+                  </button>
+                  <button
+                    type="button"
+                    className="floating-theme-panel-btn"
+                    onClick={() => {
+                      hideThemeFab()
+                      setThemePaletteOpen(false)
+                    }}
+                  >
+                    Ocultar botón
+                  </button>
+                </div>
+              )}
             </div>
-            <div className="view-toggle floating-theme-toggle" aria-label="Selector de modo de tema">
+          )}
+          <div className="floating-theme-bar">
+            {touchLayout && (
               <button
-                className={`toggle-btn icon-toggle-btn ${theme === 'light' ? 'active' : ''}`}
-                onClick={() => setMode('light')}
-                aria-label="Usar tema claro"
-                title="Tema claro"
+                type="button"
+                className="floating-theme-drag-handle"
+                aria-label="Mover botón de tema"
+                title="Mover"
+                onPointerDown={onDragHandlePointerDown}
+                onPointerMove={onDragHandlePointerMove}
+                onPointerUp={onDragHandlePointerUp}
+                onPointerCancel={onDragHandlePointerCancel}
               >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="4"></circle>
-                  <path d="M12 2v2"></path>
-                  <path d="M12 20v2"></path>
-                  <path d="m4.93 4.93 1.41 1.41"></path>
-                  <path d="m17.66 17.66 1.41 1.41"></path>
-                  <path d="M2 12h2"></path>
-                  <path d="M20 12h2"></path>
-                  <path d="m6.34 17.66-1.41 1.41"></path>
-                  <path d="m19.07 4.93-1.41 1.41"></path>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <circle cx="9" cy="7" r="1.5"></circle>
+                  <circle cx="15" cy="7" r="1.5"></circle>
+                  <circle cx="9" cy="12" r="1.5"></circle>
+                  <circle cx="15" cy="12" r="1.5"></circle>
+                  <circle cx="9" cy="17" r="1.5"></circle>
+                  <circle cx="15" cy="17" r="1.5"></circle>
                 </svg>
               </button>
-              <button
-                className={`toggle-btn icon-toggle-btn ${theme === 'dark' ? 'active' : ''}`}
-                onClick={() => setMode('dark')}
-                aria-label="Usar tema oscuro"
-                title="Tema oscuro"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 3a6 6 0 1 0 9 9 9 9 0 1 1-9-9z"></path>
-                </svg>
-              </button>
-            </div>
-            {renderThemePalette()}
+            )}
+            <button
+              type="button"
+              className={`floating-theme-trigger${themePaletteOpen ? ' open' : ''}${touchLayout ? ' compact' : ''}`}
+              onClick={() => setThemePaletteOpen((prev) => !prev)}
+              aria-expanded={themePaletteOpen}
+              aria-label="Cambiar tema del sistema"
+              title="Cambiar tema del sistema"
+            >
+              <span className="floating-theme-trigger-icon">
+                {theme === 'dark' ? (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3a6 6 0 1 0 9 9 9 9 0 1 1-9-9z"></path>
+                  </svg>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="4"></circle>
+                    <path d="M12 2v2"></path>
+                    <path d="M12 20v2"></path>
+                    <path d="m4.93 4.93 1.41 1.41"></path>
+                    <path d="m17.66 17.66 1.41 1.41"></path>
+                    <path d="M2 12h2"></path>
+                    <path d="M20 12h2"></path>
+                    <path d="m6.34 17.66-1.41 1.41"></path>
+                    <path d="m19.07 4.93-1.41 1.41"></path>
+                  </svg>
+                )}
+              </span>
+              {!touchLayout && (
+                <span className="floating-theme-trigger-text">
+                  <span className="floating-theme-trigger-label">Tema</span>
+                  <span className="floating-theme-trigger-value">{theme === 'dark' ? 'Oscuro' : 'Claro'}</span>
+                </span>
+              )}
+            </button>
           </div>
-        )}
+        </div>
+      )}
+      {touchLayout && themeFabHidden && (
         <button
           type="button"
-          className={`floating-theme-trigger${themePaletteOpen ? ' open' : ''}`}
-          onClick={() => setThemePaletteOpen((prev) => !prev)}
-          aria-expanded={themePaletteOpen}
-          aria-label="Cambiar tema del sistema"
-          title="Cambiar tema del sistema"
+          className="floating-theme-restore"
+          style={themeFabStyle}
+          onClick={showThemeFab}
+          aria-label="Mostrar botón de tema"
+          title="Mostrar botón de tema"
         >
-          <span className="floating-theme-trigger-icon">
-            {theme === 'dark' ? (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3a6 6 0 1 0 9 9 9 9 0 1 1-9-9z"></path>
-              </svg>
-            ) : (
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="4"></circle>
-                <path d="M12 2v2"></path>
-                <path d="M12 20v2"></path>
-                <path d="m4.93 4.93 1.41 1.41"></path>
-                <path d="m17.66 17.66 1.41 1.41"></path>
-                <path d="M2 12h2"></path>
-                <path d="M20 12h2"></path>
-                <path d="m6.34 17.66-1.41 1.41"></path>
-                <path d="m19.07 4.93-1.41 1.41"></path>
-              </svg>
-            )}
-          </span>
-          <span className="floating-theme-trigger-text">
-            <span className="floating-theme-trigger-label">Tema</span>
-            <span className="floating-theme-trigger-value">{theme === 'dark' ? 'Oscuro' : 'Claro'}</span>
-          </span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 1 0 9 9 9 9 0 1 1-9-9z"></path>
+          </svg>
         </button>
-      </div>
+      )}
     </div>
   )
 }

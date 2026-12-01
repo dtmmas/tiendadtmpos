@@ -1228,6 +1228,92 @@ input[type="file"]:focus {
   display: grid;
   justify-items: end;
   gap: 10px;
+  max-width: min(320px, calc(100vw - 16px));
+}
+
+.floating-theme--touch {
+  touch-action: none;
+}
+
+.floating-theme--dragging {
+  z-index: 240;
+}
+
+.floating-theme-bar {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.floating-theme-drag-handle {
+  width: 40px;
+  min-height: 48px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--card) 90%, transparent);
+  color: var(--muted);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.floating-theme--dragging .floating-theme-drag-handle {
+  cursor: grabbing;
+}
+
+.floating-theme-trigger.compact {
+  min-height: 48px;
+  width: 48px;
+  padding: 0;
+  justify-content: center;
+  gap: 0;
+}
+
+.floating-theme-panel-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.floating-theme-panel-btn {
+  min-height: 40px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.floating-theme-panel-btn.ghost {
+  background: transparent;
+}
+
+.floating-theme-restore {
+  position: fixed;
+  z-index: 219;
+  width: 44px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--accent);
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(8px);
+  opacity: 0.72;
+}
+
+.mobile-theme-toggle {
+  width: 100%;
 }
 
 .floating-theme-trigger {
@@ -1583,25 +1669,14 @@ input[type="file"]:focus {
   gap: 14px;
 }
 
-@media (max-width: 768px) {
-  .floating-theme {
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-    justify-items: stretch;
+@media (max-width: 1024px) {
+  .floating-theme.floating-theme--touch {
+    justify-items: end;
+    left: auto;
   }
 
   .floating-theme-panel {
-    width: 100%;
-  }
-
-  .floating-theme-trigger {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .floating-theme-trigger-text {
-    justify-items: start;
+    width: min(320px, calc(100vw - 24px));
   }
 }
 
