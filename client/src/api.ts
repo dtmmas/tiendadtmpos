@@ -118,6 +118,11 @@ export async function getProductDetails(id: number) {
   return data
 }
 
+export async function correctProductBatch(productId: number, batchId: number, payload: { batchNo: string; expiryDate: string; reason: string }) {
+  const { data } = await api.put(`/products/${productId}/batches/${batchId}`, payload)
+  return data
+}
+
 export async function getProductCostHistory(id: number) {
   const { data } = await api.get(`/products/${id}/cost-history`)
   return data as {

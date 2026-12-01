@@ -1109,6 +1109,13 @@ router.get('/', authMiddleware, async (req, res) => {
     let selectStock = `${stockAggregateExpr} as stock, 0 as other_stock`
     const params = []
 
+    let nearestExpirySelect = `(
+      SELECT DATE_FORMAT(MIN(pb.expiry_date), '%Y-%m-%d')
+      FROM product_batches pb
+      WHERE pb.product_id = p.id AND pb.quantity > 0 AND pb.expiry_date IS NOT NULL
+    ) AS nearest_expiry`
+    const nearestExpiryParams = []
+
     if (scope.warehouseId) {
       stockAggregateExpr = `COALESCE(SUM(CASE WHEN pws.warehouse_id = ? THEN pws.quantity ELSE 0 END), 0)`
       selectStock = `
@@ -1116,6 +1123,12 @@ router.get('/', authMiddleware, async (req, res) => {
         COALESCE(SUM(CASE WHEN pws.warehouse_id != ? THEN pws.quantity ELSE 0 END), 0) as other_stock
       `
       params.push(scope.warehouseId, scope.warehouseId)
+      nearestExpirySelect = `(
+        SELECT DATE_FORMAT(MIN(pb.expiry_date), '%Y-%m-%d')
+        FROM product_batches pb
+        WHERE pb.product_id = p.id AND pb.quantity > 0 AND pb.expiry_date IS NOT NULL AND pb.warehouse_id = ?
+      ) AS nearest_expiry`
+      nearestExpiryParams.push(scope.warehouseId)
     }
 
     const whereClauses = []
@@ -1127,7 +1140,8 @@ router.get('/', authMiddleware, async (req, res) => {
       SELECT p.id, p.name, p.sku, p.product_code, p.category_id, p.brand_id, p.supplier_id, p.price, p.price2, p.price3, p.cost, p.avg_cost, p.last_cost,
               ${selectStock}, 
               (SELECT COALESCE(SUM(quantity), 0) FROM inventory_movements WHERE product_id = p.id AND type = 'INITIAL') as initial_stock, 
-              p.min_stock, p.unit, p.description, p.image_url, p.store_banner_principal, p.product_type, p.alt_name, p.generic_name, p.shelf_location, p.tracking_profile, p.tracking_meta
+              p.min_stock, p.unit, p.description, p.image_url, p.store_banner_principal, p.product_type, p.alt_name, p.generic_name, p.shelf_location, p.tracking_profile, p.tracking_meta,
+              ${nearestExpirySelect}
        FROM products p 
        LEFT JOIN product_warehouse_stock pws ON p.id = pws.product_id
        LEFT JOIN categories c ON p.category_id = c.id
@@ -1199,7 +1213,7 @@ router.get('/', authMiddleware, async (req, res) => {
     const offset = Math.max(Number(rawOffset || 0), 0)
     const isPaged = String(paged || '').toLowerCase() === 'true' || Number(rawLimit || 0) > 0
 
-    const finalParams = [...params, ...whereParams]
+    const finalParams = [...params, ...nearestExpiryParams, ...whereParams]
     query += ` GROUP BY p.id`
     if (havingClauses.length > 0) {
       query += ` HAVING ${havingClauses.join(' AND ')}`
@@ -1267,6 +1281,7 @@ router.get('/', authMiddleware, async (req, res) => {
       shelfLocation: r.shelf_location || undefined,
       trackingProfile: r.tracking_profile || undefined,
       trackingMeta: parseStoredTrackingMeta(r.tracking_meta),
+      nearestExpiry: r.nearest_expiry || undefined,
     }, includeSensitive))
 
     if (isPaged) {
@@ -1618,7 +1633,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
     let variants = []
 
     if (type === 'MEDICINAL') {
-      let query = 'SELECT batch_no, expiry_date, quantity FROM product_batches WHERE product_id = ?'
+      let query = "SELECT id, batch_no, DATE_FORMAT(expiry_date, '%Y-%m-%d') AS expiry_date, quantity, warehouse_id FROM product_batches WHERE product_id = ?"
       const qParams = [id]
       if (scope.warehouseId) {
         query += ' AND warehouse_id = ?'
@@ -1627,9 +1642,11 @@ router.get('/:id', authMiddleware, async (req, res) => {
       query += ' ORDER BY expiry_date ASC'
       const [batchRows] = await pool.query(query, qParams)
       batches = (batchRows || []).map(b => ({
+        id: Number(b.id),
         batchNo: b.batch_no || '',
         expiryDate: b.expiry_date ? String(b.expiry_date).slice(0, 10) : '',
         quantity: Number(b.quantity || 0),
+        warehouseId: b.warehouse_id ? Number(b.warehouse_id) : null,
       }))
     } else if (type === 'IMEI') {
       const stockQuery = scope.warehouseId
@@ -1784,6 +1801,101 @@ router.get('/:id', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error('Products GET by id error:', err)
     return res.status(500).json({ error: 'Server error' })
+  }
+})
+
+router.put('/:id/batches/:batchId', authMiddleware, async (req, res) => {
+  const productId = Number(req.params.id)
+  const batchId = Number(req.params.batchId)
+  const batchNo = String(req.body?.batchNo || req.body?.batch_no || '').trim().toUpperCase()
+  const expiryDate = String(req.body?.expiryDate || req.body?.expiry_date || '').trim()
+  const reason = String(req.body?.reason || '').trim()
+
+  if (!Number.isInteger(productId) || productId <= 0 || !Number.isInteger(batchId) || batchId <= 0) {
+    return res.status(400).json({ error: 'Lote inválido' })
+  }
+  if (!batchNo) return res.status(400).json({ error: 'Escribe el número de lote' })
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) {
+    return res.status(400).json({ error: 'La fecha de vencimiento no es válida' })
+  }
+  const [year, month, day] = expiryDate.split('-').map(Number)
+  const parsed = new Date(year, month - 1, day)
+  if (parsed.getFullYear() !== year || parsed.getMonth() !== month - 1 || parsed.getDate() !== day) {
+    return res.status(400).json({ error: 'La fecha de vencimiento no es válida' })
+  }
+  if (!reason) return res.status(400).json({ error: 'Escribe el motivo de la corrección' })
+  if (reason.length > 120) return res.status(400).json({ error: 'El motivo es demasiado largo' })
+
+  if (!isAdminUser(req.user)) {
+    return res.status(403).json({ error: 'Solo el administrador puede corregir lotes' })
+  }
+
+  const pool = await getPool()
+
+  const conn = await pool.getConnection()
+  try {
+    await conn.beginTransaction()
+    const [rows] = await conn.query(
+      `SELECT id, batch_no, DATE_FORMAT(expiry_date, '%Y-%m-%d') AS expiry_date, quantity, warehouse_id
+       FROM product_batches
+       WHERE id = ? AND product_id = ?
+       FOR UPDATE`,
+      [batchId, productId]
+    )
+    const current = rows?.[0]
+    if (!current) {
+      await conn.rollback()
+      return res.status(404).json({ error: 'Lote no encontrado' })
+    }
+    if (!isAdminUser(req.user) && !canAccessWarehouse(req.user, current.warehouse_id)) {
+      await conn.rollback()
+      return res.status(403).json({ error: 'No tienes acceso a esa tienda' })
+    }
+
+    const previousBatchNo = String(current.batch_no || '')
+    const previousExpiry = current.expiry_date ? String(current.expiry_date).slice(0, 10) : ''
+    if (previousBatchNo.toUpperCase() === batchNo && previousExpiry === expiryDate) {
+      await conn.rollback()
+      return res.status(400).json({ error: 'No hay cambios en el lote' })
+    }
+
+    const [duplicates] = await conn.query(
+      `SELECT id FROM product_batches
+       WHERE product_id = ? AND warehouse_id = ? AND UPPER(batch_no) = ? AND id <> ?
+       LIMIT 1`,
+      [productId, current.warehouse_id, batchNo, batchId]
+    )
+    if (duplicates?.length) {
+      await conn.rollback()
+      return res.status(409).json({ error: 'Ya existe otro lote con ese número en este almacén' })
+    }
+
+    await conn.query(
+      'UPDATE product_batches SET batch_no = ?, expiry_date = ? WHERE id = ? AND product_id = ?',
+      [batchNo, expiryDate, batchId, productId]
+    )
+
+    const note = `Corrección de lote. Antes: ${previousBatchNo} vence ${previousExpiry}. Ahora: ${batchNo} vence ${expiryDate}. Motivo: ${reason}`.slice(0, 255)
+    await conn.query(
+      `INSERT INTO inventory_movements (product_id, warehouse_id, type, quantity, reference_id, user_id, notes)
+       VALUES (?, ?, 'ADJUSTMENT', 0, NULL, ?, ?)`,
+      [productId, current.warehouse_id, req.user?.id || null, note]
+    )
+
+    await conn.commit()
+    return res.json({
+      id: batchId,
+      batchNo,
+      expiryDate,
+      quantity: Number(current.quantity || 0),
+      warehouseId: Number(current.warehouse_id),
+    })
+  } catch (err) {
+    try { await conn.rollback() } catch {}
+    console.error('Batch correction error:', err)
+    return res.status(500).json({ error: 'No se pudo corregir el lote' })
+  } finally {
+    conn.release()
   }
 })
 

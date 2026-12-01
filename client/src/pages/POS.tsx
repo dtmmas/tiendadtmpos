@@ -4,7 +4,7 @@ import { useConfigStore } from '../store/config'
 import { useAuthStore } from '../store/auth'
 import { useNavigate } from 'react-router-dom'
 import jsPDF from 'jspdf'
-import { formatDateTime } from '../utils/date'
+import { formatDateTime, formatExpiryDate } from '../utils/date'
 import { formatMoney as formatCurrency, formatNumber, formatPercent } from '../utils/currency'
 import { formatCompanyName } from '../utils/text'
 import { getWarehouseHighlightStyle } from '../utils/warehouseHighlight'
@@ -27,6 +27,7 @@ interface Product {
   sku?: string
   productCode?: string
   productType?: 'GENERAL' | 'MEDICINAL' | 'IMEI' | 'SERIAL'
+  nearestExpiry?: string
 }
 
 interface CartItem extends Product {
@@ -73,6 +74,21 @@ interface HeldSale {
   receivedAmount: string
   referenceNumber: string
   total: number
+}
+
+function expirySortKey(value?: string | null) {
+  const match = String(value || '').match(/(\d{4})-(\d{2})-(\d{2})/)
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : '9999-99-99'
+}
+
+function isExpiringSoon(value?: string | null, withinDays = 180) {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/)
+  if (!match) return false
+  const expiry = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  const limit = new Date()
+  limit.setHours(0, 0, 0, 0)
+  limit.setDate(limit.getDate() + withinDays)
+  return expiry.getTime() <= limit.getTime()
 }
 
 type CompletedSale = {
@@ -494,7 +510,7 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
                     // Filter batches with positive quantity and sort by expiry date (ASC)
                     const validBatches = res.data.batches
                         .filter((b: any) => b.quantity > 0)
-                        .sort((a: any, b: any) => new Date(a.expiryDate).getTime() - new Date(b.expiryDate).getTime())
+                        .sort((a: any, b: any) => expirySortKey(a.expiryDate).localeCompare(expirySortKey(b.expiryDate)))
 
                     if (validBatches.length > 0) {
                         setAvailableBatches(validBatches)
@@ -2023,6 +2039,21 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
                     </div>
                     <div>Otras tiendas: {Number(p.otherStock ?? 0)}</div>
                   </div>
+                  {p.nearestExpiry && (
+                    <div style={{
+                      marginTop: 6,
+                      alignSelf: 'flex-start',
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: isExpiringSoon(p.nearestExpiry) ? '#92400e' : 'var(--muted)',
+                      background: isExpiringSoon(p.nearestExpiry) ? 'rgba(234, 179, 8, 0.22)' : 'transparent',
+                      borderRadius: 999,
+                      padding: isExpiringSoon(p.nearestExpiry) ? '2px 8px' : 0,
+                      width: 'fit-content'
+                    }}>
+                      {isExpiringSoon(p.nearestExpiry) ? 'Por vencer' : 'Vence'} {formatExpiryDate(p.nearestExpiry)}
+                    </div>
+                  )}
                   <div style={{ color: 'var(--accent)', fontWeight: 700, fontSize: '1.1rem', marginTop: 8 }}>{formatMoney(p.price)}</div>
                 </div>
               </div>
@@ -2294,7 +2325,7 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
                       <div className="pos-cart-chips">
                         {item.batchNo && (
                           <span className="pos-cart-chip pos-cart-chip-batch">
-                            Lote: {item.batchNo} {item.expiryDate ? `(Vence: ${item.expiryDate})` : ''}
+                            Lote: {item.batchNo} {item.expiryDate ? `(Vence: ${formatExpiryDate(item.expiryDate)})` : ''}
                           </span>
                         )}
                         {item.imei && (
@@ -2833,6 +2864,11 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 1100 }}>
           <div style={{ background: 'var(--modal)', padding: 20, borderRadius: 12, width: 500, maxHeight: '80vh', display: 'flex', flexDirection: 'column', boxShadow: '0 4px 20px rgba(0,0,0,0.2)' }}>
             <h3 style={{ marginTop: 0, marginBottom: 15 }}>Seleccionar Lote para {selectedProductForBatch.name}</h3>
+            {availableBatches[0]?.expiryDate && expirySortKey(availableBatches[0].expiryDate) !== '9999-99-99' && (
+              <div style={{ marginBottom: 12, padding: '8px 10px', borderRadius: 8, background: 'rgba(234, 179, 8, 0.16)', fontSize: 13, lineHeight: 1.4 }}>
+                Se sugiere vender primero el lote <strong>{availableBatches[0].batchNo}</strong>, vence {formatExpiryDate(availableBatches[0].expiryDate)}.
+              </div>
+            )}
 
             <input
               type="text"
@@ -2886,11 +2922,11 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
                                                marginLeft: 8,
                                                fontWeight: 'bold'
                                            }}>
-                                               Sugerido
+                                               Por vencer
                                            </span>
                                        )}
                                    </td>
-                                   <td style={{ padding: 8 }}>{b.expiryDate}</td>
+                                   <td style={{ padding: 8 }}>{formatExpiryDate(b.expiryDate)}</td>
                                    <td style={{ padding: 8, textAlign: 'right' }}>{b.quantity}</td>
                                    <td style={{ padding: 8, textAlign: 'right' }}>
                                        <button
@@ -2900,7 +2936,7 @@ export default function POS({ mode = 'sale' }: { mode?: POSMode }) {
                                            }}
                                            style={{ fontSize: '0.8em', padding: '4px 8px' }}
                                        >
-                                           Agregar
+                                           {isBest ? 'Vender este' : 'Agregar'}
                                        </button>
                                    </td>
                                </tr>

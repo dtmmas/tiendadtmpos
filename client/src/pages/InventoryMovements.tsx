@@ -3,6 +3,7 @@ import { api, getProducts, getWarehouses, getCategories, getBrands, getProductWa
 import { useConfigStore } from '../store/config'
 import { useAuthStore } from '../store/auth'
 import { formatMoney } from '../utils/currency'
+import { formatExpiryDate } from '../utils/date'
 import { getWarehouseHighlightStyle } from '../utils/warehouseHighlight'
 import { addLogoToPdf } from '../utils/printBranding'
 import MobileBarcodeScannerButton from '../components/MobileBarcodeScannerButton'
@@ -56,9 +57,15 @@ interface TrackingMeta {
 }
 
 interface Batch {
+  id?: number
   batchNo: string
   expiryDate: string
   quantity: number
+}
+
+function expirySortKey(value?: string | null) {
+  const match = String(value || '').match(/(\d{4})-(\d{2})-(\d{2})/)
+  return match ? `${match[1]}-${match[2]}-${match[3]}` : '9999-99-99'
 }
 
 interface SerializedVariantAdjustUnit {
@@ -282,7 +289,12 @@ export default function InventoryMovements() {
   const [expandedWarehouseStockMap, setExpandedWarehouseStockMap] = useState<Record<number, boolean>>({})
   const [availableAdjustImeis, setAvailableAdjustImeis] = useState<string[]>([])
   const [availableAdjustSerials, setAvailableAdjustSerials] = useState<string[]>([])
+  const [availableAdjustBatches, setAvailableAdjustBatches] = useState<Batch[]>([])
+  const [exitBatchQuantities, setExitBatchQuantities] = useState<Record<number, string>>({})
+  const [lotAdjustDirection, setLotAdjustDirection] = useState<'out' | 'in'>('out')
+  const [exitBatchWarning, setExitBatchWarning] = useState('')
   const [savingAdjust, setSavingAdjust] = useState(false)
+  const [adjustTypeHint, setAdjustTypeHint] = useState('')
   const [exportingData, setExportingData] = useState(false)
 
   // Helper for array inputs
@@ -298,6 +310,26 @@ export default function InventoryMovements() {
     const newBatches = [...adjustForm.batches]
     newBatches.splice(idx, 1)
     setAdjustForm({ ...adjustForm, batches: newBatches })
+  }
+
+  const updateExitQuantity = (batch: Batch, raw: string) => {
+    const batchId = Number(batch.id)
+    const available = Number(batch.quantity || 0)
+    if (raw.trim() === '') {
+      setExitBatchQuantities(prev => ({ ...prev, [batchId]: '' }))
+      setExitBatchWarning('')
+      return
+    }
+    const parsed = Number(raw)
+    if (!Number.isFinite(parsed)) return
+    const whole = Math.max(0, Math.floor(parsed))
+    if (whole > available) {
+      setExitBatchQuantities(prev => ({ ...prev, [batchId]: String(available) }))
+      setExitBatchWarning(`El lote ${batch.batchNo} solo tiene ${available} disponible.`)
+      return
+    }
+    setExitBatchQuantities(prev => ({ ...prev, [batchId]: whole > 0 ? String(whole) : '' }))
+    setExitBatchWarning('')
   }
   
   const updateImei = (idx: number, val: string) => {
@@ -462,6 +494,8 @@ export default function InventoryMovements() {
       setProductWarehouseStocks([])
       setAvailableAdjustImeis([])
       setAvailableAdjustSerials([])
+      setAvailableAdjustBatches([])
+      setExitBatchQuantities({})
       setAdjustForm(prev => ({ ...prev, variants: [] }))
 
       const fetchStockAndDetails = async () => {
@@ -480,8 +514,33 @@ export default function InventoryMovements() {
           if (adjustForm.warehouseId) {
             const whStock = normalizedStocks.find((stock: WarehouseStock) => String(stock.warehouseId) === String(adjustForm.warehouseId))
             setCurrentWarehouseStock(whStock ? whStock.quantity : 0)
+            let hasMovement = true
+            try {
+              const movementRes = await api.get('/inventory/movements', {
+                params: { productId: selectedProduct.id, warehouseId: adjustForm.warehouseId, limit: 1 },
+              })
+              hasMovement = Array.isArray(movementRes.data) && movementRes.data.length > 0
+            } catch (movementError) {
+              console.error(movementError)
+            }
+            if (cancelled) return
+            setAdjustForm(prev => ({ ...prev, type: hasMovement ? 'ADJUSTMENT' : 'INITIAL' }))
+            setAdjustTypeHint(hasMovement
+              ? 'Ya tiene movimientos en esta tienda: se seleccionó Ajuste.'
+              : 'Sin movimientos en esta tienda: se seleccionó Inicial.')
             setAvailableAdjustImeis(Array.isArray(detailRes?.data?.imeis) ? detailRes.data.imeis : [])
             setAvailableAdjustSerials(Array.isArray(detailRes?.data?.serials) ? detailRes.data.serials : [])
+            const nextBatches = (Array.isArray(detailRes?.data?.batches) ? detailRes.data.batches : [])
+              .map((batch: any) => ({
+                id: Number(batch.id),
+                batchNo: String(batch.batchNo || batch.batch_no || ''),
+                expiryDate: String(batch.expiryDate || batch.expiry_date || '').slice(0, 10),
+                quantity: Number(batch.quantity || 0),
+              }))
+              .filter((batch: Batch) => batch.id > 0 && batch.quantity > 0)
+              .sort((a: Batch, b: Batch) => expirySortKey(a.expiryDate).localeCompare(expirySortKey(b.expiryDate)))
+            setAvailableAdjustBatches(nextBatches)
+            setExitBatchQuantities({})
             if (String(selectedProduct.productType || '').toUpperCase() === 'VARIANT_SERIALIZED') {
               const nextVariants = parseAdjustmentVariants(detailRes?.data?.variants)
               setAdjustForm(prev => ({ ...prev, variants: nextVariants }))
@@ -490,6 +549,9 @@ export default function InventoryMovements() {
             setCurrentWarehouseStock(null)
             setAvailableAdjustImeis([])
             setAvailableAdjustSerials([])
+            setAvailableAdjustBatches([])
+            setExitBatchQuantities({})
+            setAdjustTypeHint('')
             setAdjustForm(prev => ({ ...prev, variants: [] }))
           }
         } catch (err) {
@@ -499,6 +561,9 @@ export default function InventoryMovements() {
           setProductWarehouseStocks([])
           setAvailableAdjustImeis([])
           setAvailableAdjustSerials([])
+          setAvailableAdjustBatches([])
+          setExitBatchQuantities({})
+          setAdjustTypeHint('')
           setAdjustForm(prev => ({ ...prev, variants: [] }))
         }
       }
@@ -511,6 +576,9 @@ export default function InventoryMovements() {
       setProductWarehouseStocks([])
       setAvailableAdjustImeis([])
       setAvailableAdjustSerials([])
+      setAvailableAdjustBatches([])
+      setExitBatchQuantities({})
+      setAdjustTypeHint('')
     }
   }, [showAdjust, selectedProduct, adjustForm.warehouseId])
 
@@ -731,6 +799,11 @@ export default function InventoryMovements() {
     setProductWarehouseStocks([])
     setAvailableAdjustImeis([])
     setAvailableAdjustSerials([])
+    setAvailableAdjustBatches([])
+    setExitBatchQuantities({})
+    setLotAdjustDirection('out')
+    setExitBatchWarning('')
+    setAdjustTypeHint('')
     
     setAdjustForm({
       productId: product ? String(product.id) : '',
@@ -756,12 +829,25 @@ export default function InventoryMovements() {
       alert('El ajuste ya se está procesando, espera un momento')
       return
     }
-    if (!adjustForm.productId || !adjustForm.warehouseId || !adjustForm.quantity) {
-      alert('Complete los campos requeridos')
+    const pt = (selectedProduct?.productType || 'GENERAL').toUpperCase()
+    const isLotExit = pt === 'MEDICINAL' && adjustForm.type === 'ADJUSTMENT' && lotAdjustDirection === 'out'
+    const exitBatches = pt === 'MEDICINAL'
+      ? availableAdjustBatches
+          .map(batch => ({
+            id: batch.id,
+            batchNo: batch.batchNo,
+            expiryDate: batch.expiryDate,
+            quantity: Number(exitBatchQuantities[Number(batch.id)] || 0),
+            available: Number(batch.quantity || 0),
+          }))
+          .filter(batch => batch.quantity > 0)
+      : []
+    const exitSum = exitBatches.reduce((sum, batch) => sum + batch.quantity, 0)
+    if (!adjustForm.productId || !adjustForm.warehouseId || (!isLotExit && !adjustForm.quantity) || (isLotExit && exitSum <= 0)) {
+      alert(isLotExit ? 'Indica cuántas piezas salen del lote' : 'Complete los campos requeridos')
       return
     }
-    const qty = Number(adjustForm.quantity)
-    const pt = (selectedProduct?.productType || 'GENERAL').toUpperCase()
+    const qty = isLotExit ? -exitSum : Number(adjustForm.quantity)
     const debugTraceId = `adj-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     const normalizedVariants = adjustForm.variants
       .map(variant => ({
@@ -868,7 +954,16 @@ export default function InventoryMovements() {
 
     if (qty < 0) {
       const requiredCount = Math.abs(qty)
-      if (pt === 'IMEI') {
+      if (pt === 'MEDICINAL') {
+        if (availableAdjustBatches.length === 0) {
+          alert('No hay lotes con existencia en este almacén')
+          return
+        }
+        if (exitBatches.some(batch => !Number.isInteger(batch.quantity) || batch.quantity > batch.available)) {
+          alert('La salida de cada lote no puede superar su existencia')
+          return
+        }
+      } else if (pt === 'IMEI') {
         if (adjustForm.imeis.some(i => !i.trim())) {
           alert('Seleccione todos los IMEIs que se van a descontar')
           return
@@ -931,6 +1026,10 @@ export default function InventoryMovements() {
       // #endregion
       await api.post('/inventory/adjust', {
         ...adjustForm,
+        quantity: qty,
+        batches: qty < 0 && pt === 'MEDICINAL'
+          ? exitBatches.map(({ id, batchNo, expiryDate, quantity }) => ({ id, batchNo, expiryDate, quantity }))
+          : adjustForm.batches,
         variants: normalizedVariants,
         debugTraceId,
         productType: selectedProduct?.productType || 'GENERAL'
@@ -2193,7 +2292,7 @@ export default function InventoryMovements() {
       
       {showAdjust && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: isMobileViewport ? 'flex-end' : 'center', justifyContent: 'center', zIndex: 1000, padding: isMobileViewport ? 0 : 16 }}>
-          <div style={{ background: 'var(--modal)', width: isMobileViewport ? '100%' : 400, maxWidth: isMobileViewport ? '100%' : 400, maxHeight: isMobileViewport ? '92vh' : '85vh', overflowY: 'auto', padding: isMobileViewport ? 16 : 20, borderRadius: isMobileViewport ? '18px 18px 0 0' : 12, border: '1px solid var(--border)' }}>
+          <div style={{ background: 'var(--modal)', width: isMobileViewport ? '100%' : 480, maxWidth: isMobileViewport ? '100%' : 480, maxHeight: isMobileViewport ? '92vh' : '85vh', overflowY: 'auto', padding: isMobileViewport ? 16 : 20, borderRadius: isMobileViewport ? '18px 18px 0 0' : 12, border: '1px solid var(--border)' }}>
             <h3 style={{ margin: 0, marginBottom: 16 }}>Nuevo Ajuste de Inventario</h3>
             
             <div style={{ display: 'grid', gap: 12 }}>
@@ -2290,8 +2389,39 @@ export default function InventoryMovements() {
                   <option value="INITIAL">INICIAL (Stock de apertura)</option>
                   <option value="ADJUSTMENT">AJUSTE (Corrección +/-)</option>
                 </select>
+                {adjustTypeHint && (
+                  <div style={{ fontSize: 12, marginTop: 4, color: 'var(--muted)' }}>{adjustTypeHint}</div>
+                )}
               </div>
 
+              {selectedProduct && String(selectedProduct.productType || '').toUpperCase() === 'MEDICINAL' && adjustForm.type === 'ADJUSTMENT' && (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLotAdjustDirection('out')
+                      setAdjustForm(prev => ({ ...prev, quantity: '' }))
+                    }}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: lotAdjustDirection === 'out' ? '#eab308' : 'var(--bg)', color: lotAdjustDirection === 'out' ? '#000' : 'var(--text)', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Sacar de lote
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLotAdjustDirection('in')
+                      setExitBatchQuantities({})
+                      setExitBatchWarning('')
+                      setAdjustForm(prev => ({ ...prev, quantity: '' }))
+                    }}
+                    style={{ flex: 1, padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: lotAdjustDirection === 'in' ? 'var(--accent)' : 'var(--bg)', color: lotAdjustDirection === 'in' ? 'var(--accent-contrast)' : 'var(--text)', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Ingresar lote
+                  </button>
+                </div>
+              )}
+
+              {!(selectedProduct && String(selectedProduct.productType || '').toUpperCase() === 'MEDICINAL' && adjustForm.type === 'ADJUSTMENT' && lotAdjustDirection === 'out') && (
               <div>
                 <label style={{ display: 'block', fontSize: 12, marginBottom: 4 }}>Cantidad (Positiva o Negativa)</label>
                 <input 
@@ -2307,6 +2437,7 @@ export default function InventoryMovements() {
                   </div>
                 )}
               </div>
+              )}
 
               {/* Dynamic inputs for tracked product details */}
               {selectedProduct && Number(adjustForm.quantity) > 0 && (
@@ -2419,6 +2550,57 @@ export default function InventoryMovements() {
                     </div>
                   )}
                 </>
+              )}
+
+              {selectedProduct && String(selectedProduct.productType || '').toUpperCase() === 'MEDICINAL' && adjustForm.type === 'ADJUSTMENT' && lotAdjustDirection === 'out' && (
+                <div style={{ background: 'var(--surface)', padding: 10, borderRadius: 8 }}>
+                  <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 4 }}>Elige el lote y cuántas piezas salen</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 8 }}>
+                    La cantidad se toma del lote. No puede ser mayor a lo disponible.
+                  </div>
+                  {availableAdjustBatches.length === 0 && (
+                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>No hay lotes con existencia en este almacén.</div>
+                  )}
+                  {availableAdjustBatches.map((batch, index) => {
+                    const suggested = index === 0 && expirySortKey(batch.expiryDate) !== '9999-99-99'
+                    const leaving = Number(exitBatchQuantities[Number(batch.id)] || 0)
+                    const remaining = Math.max(0, Number(batch.quantity || 0) - leaving)
+                    return (
+                      <div key={batch.id} style={{ display: 'grid', gridTemplateColumns: '1fr 88px', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: index === 0 ? 'none' : '1px solid var(--border)' }}>
+                        <div>
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>
+                            {batch.batchNo}
+                            {suggested && (
+                              <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, background: '#eab308', color: '#000', borderRadius: 4, padding: '2px 6px' }}>
+                                Por vencer
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            Vence {formatExpiryDate(batch.expiryDate)} · Hay {batch.quantity}
+                            {leaving > 0 ? ` · Quedan ${remaining}` : ''}
+                          </div>
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={batch.quantity}
+                          value={exitBatchQuantities[Number(batch.id)] || ''}
+                          onChange={e => updateExitQuantity(batch, e.target.value)}
+                          placeholder="Sacar"
+                          aria-label={`Cantidad a sacar del lote ${batch.batchNo}`}
+                          style={{ width: '100%', padding: 6, fontSize: 12, border: '1px solid var(--border)', borderRadius: 6, background: 'var(--bg)', color: 'var(--text)' }}
+                        />
+                      </div>
+                    )
+                  })}
+                  <div style={{ fontSize: 12, fontWeight: 700, marginTop: 8 }}>
+                    Salen {availableAdjustBatches.reduce((sum, batch) => sum + Number(exitBatchQuantities[Number(batch.id)] || 0), 0)} piezas
+                  </div>
+                  {exitBatchWarning && (
+                    <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 6 }}>{exitBatchWarning}</div>
+                  )}
+                </div>
               )}
 
               {selectedProduct && Number(adjustForm.quantity) < 0 && selectedProduct.productType === 'IMEI' && (

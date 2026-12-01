@@ -606,6 +606,43 @@ router.post('/adjust', authMiddleware, permissionMiddleware('inventory:write'), 
       }
 
       if (qty < 0) {
+        if (normalizedProductType === 'MEDICINAL') {
+          const exitBatches = (Array.isArray(batches) ? batches : [])
+            .map(batch => ({
+              id: Number(batch?.id || batch?.batchId || 0),
+              batchNo: String(batch?.batchNo || batch?.batch_no || '').trim(),
+              quantity: Number(batch?.quantity || 0),
+            }))
+            .filter(batch => batch.quantity > 0)
+
+          if (exitBatches.length === 0) {
+            throw new Error('Selecciona los lotes de los que sale el producto')
+          }
+          if (exitBatches.some(batch => !Number.isInteger(batch.id) || batch.id <= 0 || !Number.isInteger(batch.quantity))) {
+            throw new Error('Las cantidades de salida por lote deben ser enteras')
+          }
+          if (new Set(exitBatches.map(batch => batch.id)).size !== exitBatches.length) {
+            throw new Error('No puedes repetir el mismo lote en la salida')
+          }
+
+          const exitSum = exitBatches.reduce((sum, batch) => sum + batch.quantity, 0)
+          if (exitSum !== absQty) {
+            throw new Error(`La suma de lotes (${exitSum}) debe coincidir con la salida (${absQty})`)
+          }
+
+          for (const batch of exitBatches) {
+            const [result] = await conn.query(
+              `UPDATE product_batches
+               SET quantity = quantity - ?
+               WHERE id = ? AND product_id = ? AND warehouse_id = ? AND quantity >= ?`,
+              [batch.quantity, batch.id, productId, warehouseId, batch.quantity]
+            )
+            if (!result.affectedRows) {
+              throw new Error(`El lote ${batch.batchNo || batch.id} no tiene suficiente existencia en este almacén`)
+            }
+          }
+        }
+
         if (imeis && Array.isArray(imeis) && imeis.length > 0) {
           for (const imei of imeis) {
             if (!imei) continue

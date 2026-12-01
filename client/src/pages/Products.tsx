@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useAuthStore } from '../store/auth'
-import { api, getProducts, getCategories, getBrands, getSuppliers, createProduct, updateProduct, deleteProduct, getProductDetails, getProductCostHistory, getUnits, createBrand, createUnit, getDepartments, createDepartment, getWarehouses, getProductWarehouseStock, transferProductWarehouseStock, getShelves, importProductsFile, downloadProductsImportTemplate } from '../api'
+import { api, getProducts, getCategories, getBrands, getSuppliers, createProduct, updateProduct, deleteProduct, getProductDetails, correctProductBatch, getProductCostHistory, getUnits, createBrand, createUnit, getDepartments, createDepartment, getWarehouses, getProductWarehouseStock, transferProductWarehouseStock, getShelves, importProductsFile, downloadProductsImportTemplate } from '../api'
 import { useConfigStore } from '../store/config'
 import { formatMoney } from '../utils/currency'
+import { formatExpiryDate } from '../utils/date'
 import { resolveUploadedAssetUrl } from '../utils/assets'
 import { resolveUnitName, buildUnitNameMap } from '../utils/units'
 import { getWarehouseHighlightStyle } from '../utils/warehouseHighlight'
@@ -500,6 +501,10 @@ export default function Products() {
   
   // Toggles para ver/ocultar secciones del panel de detalles
   const [showBatches, setShowBatches] = useState(false)
+  const [batchCorrection, setBatchCorrection] = useState<{ id: number; batchNo: string; expiryDate: string; quantity: number } | null>(null)
+  const [batchCorrectionReason, setBatchCorrectionReason] = useState('')
+  const [batchCorrectionSaving, setBatchCorrectionSaving] = useState(false)
+  const [batchCorrectionError, setBatchCorrectionError] = useState<string | null>(null)
   const [showImeis, setShowImeis] = useState(false)
   const [showSerials, setShowSerials] = useState(false)
   const [showVariants, setShowVariants] = useState(false)
@@ -952,6 +957,7 @@ export default function Products() {
     if (!user) return false
     return String(user.role || '').toUpperCase() === 'ADMIN' || hasPermission('products:write')
   }, [user, hasPermission])
+  const isAdmin = String(user?.role || '').toUpperCase() === 'ADMIN'
   const productsPageTitle = canManageProducts ? 'Productos' : 'Catalogo de productos'
   const catalogPdfVisibleProducts = useMemo(
     () => filterCatalogProducts(catalogPdfProducts, { onlyWithImage: catalogPdfOnlyWithImage }),
@@ -1439,8 +1445,41 @@ export default function Products() {
     setVariantEditorTarget(null)
   }
 
+  function openBatchCorrection(batch: any) {
+    setBatchCorrection({
+      id: Number(batch.id),
+      batchNo: String(batch.batchNo || batch.batch_no || ''),
+      expiryDate: String(batch.expiryDate || batch.expiry_date || '').slice(0, 10),
+      quantity: Number(batch.quantity || 0),
+    })
+    setBatchCorrectionReason('')
+    setBatchCorrectionError(null)
+  }
+
+  async function saveBatchCorrection() {
+    if (!details?.id || !batchCorrection) return
+    setBatchCorrectionSaving(true)
+    setBatchCorrectionError(null)
+    try {
+      await correctProductBatch(Number(details.id), batchCorrection.id, {
+        batchNo: batchCorrection.batchNo,
+        expiryDate: batchCorrection.expiryDate,
+        reason: batchCorrectionReason,
+      })
+      const refreshed = await getProductDetails(Number(details.id))
+      setDetails(refreshed)
+      setBatchCorrection(null)
+      setBatchCorrectionReason('')
+    } catch (err: any) {
+      setBatchCorrectionError(err?.response?.data?.error || err?.message || 'No se pudo corregir el lote')
+    } finally {
+      setBatchCorrectionSaving(false)
+    }
+  }
+
   async function openDetails(productId: number) {
     setShowDetails(true); setDetailsLoading(true); setDetails(null); setDetailsError(null)
+    setBatchCorrection(null)
     // Reset toggles al abrir detalles (todas ocultas al inicio excepto info principal)
     setShowBatches(false); setShowImeis(false); setShowSerials(false); setShowVariants(false)
     try {
@@ -3799,10 +3838,21 @@ export default function Products() {
                               <div style={{ fontSize: 12, color: '#94a3b8' }}>Sin lotes</div>
                             )}
                             {details.batches?.map((b: any, idx: number) => (
-                              <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: 8, padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-                                <div><span style={{ opacity: 0.8 }}>Lote:</span> {b.batchNo || b.batch_no || '-'}</div>
-                                <div><span style={{ opacity: 0.8 }}>Vence:</span> {b.expiryDate || b.expiry_date || '-'}</div>
-                                <div><span style={{ opacity: 0.8 }}>Cantidad:</span> {b.quantity ?? '-'}</div>
+                              <div key={b.id || idx} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, flex: 1 }}>
+                                  <div><span style={{ opacity: 0.8 }}>Lote:</span> {b.batchNo || b.batch_no || '-'}</div>
+                                  <div><span style={{ opacity: 0.8 }}>Vence:</span> {formatExpiryDate(b.expiryDate || b.expiry_date)}</div>
+                                  <div><span style={{ opacity: 0.8 }}>Cantidad:</span> {b.quantity ?? '-'}</div>
+                                </div>
+                                {isAdmin && b.id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openBatchCorrection(b)}
+                                    style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', cursor: 'pointer', fontSize: 12, fontWeight: 700 }}
+                                  >
+                                    Corregir
+                                  </button>
+                                )}
                               </div>
                             ))}
                           </>
@@ -3977,6 +4027,66 @@ export default function Products() {
             </div>
           </div>
         </>
+      )}
+
+      {batchCorrection && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1300, padding: 16 }}>
+          <div style={{ width: 460, maxWidth: '96vw', background: 'var(--modal)', border: '1px solid var(--border)', borderRadius: 18, padding: 18 }}>
+            <h3 style={{ margin: '0 0 6px' }}>Corregir lote</h3>
+            <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>
+              La cantidad se queda en {batchCorrection.quantity}. La compra no se modifica.
+            </div>
+            <div style={{ display: 'grid', gap: 12 }}>
+              <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                Número de lote
+                <input
+                  value={batchCorrection.batchNo}
+                  onChange={e => setBatchCorrection({ ...batchCorrection, batchNo: e.target.value })}
+                  style={{ padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
+                />
+              </label>
+              <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                Fecha de vencimiento
+                <input
+                  type="date"
+                  value={batchCorrection.expiryDate}
+                  onChange={e => setBatchCorrection({ ...batchCorrection, expiryDate: e.target.value })}
+                  style={{ padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
+                />
+                <span style={{ color: 'var(--muted)' }}>{formatExpiryDate(batchCorrection.expiryDate)}</span>
+              </label>
+              <label style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+                Motivo
+                <input
+                  value={batchCorrectionReason}
+                  onChange={e => setBatchCorrectionReason(e.target.value)}
+                  maxLength={120}
+                  placeholder="Fecha mal digitada"
+                  style={{ padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)' }}
+                />
+              </label>
+              {batchCorrectionError && <div style={{ color: '#b91c1c', fontSize: 13 }}>{batchCorrectionError}</div>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                disabled={batchCorrectionSaving}
+                onClick={() => { setBatchCorrection(null); setBatchCorrectionError(null) }}
+                style={{ padding: '8px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', cursor: 'pointer' }}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={batchCorrectionSaving}
+                onClick={saveBatchCorrection}
+                style={{ padding: '8px 14px', borderRadius: 8, border: 'none', background: 'var(--accent)', color: 'var(--accent-contrast)', fontWeight: 700, cursor: 'pointer' }}
+              >
+                {batchCorrectionSaving ? 'Guardando...' : 'Guardar corrección'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {catalogStockProduct && (
