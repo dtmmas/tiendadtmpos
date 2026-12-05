@@ -19,49 +19,92 @@ function clampInt(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, Math.round(value)))
 }
 
+function clampDecimal(value: number, min: number, max: number, decimals = 1) {
+  if (!Number.isFinite(value)) return min
+  const factor = 10 ** decimals
+  const clamped = Math.min(max, Math.max(min, value))
+  return Math.round(clamped * factor) / factor
+}
+
+function formatDecimalValue(value: number, decimals = 1) {
+  const rounded = clampDecimal(value, -Infinity, Infinity, decimals)
+  return String(rounded)
+}
+
+function sanitizeDecimalDraft(raw: string) {
+  let cleaned = raw.replace(/[^\d.,]/g, '')
+  const separatorIndex = cleaned.search(/[.,]/)
+  if (separatorIndex < 0) return cleaned
+  const separator = cleaned[separatorIndex]
+  const whole = cleaned.slice(0, separatorIndex)
+  const fraction = cleaned.slice(separatorIndex + 1).replace(/[.,]/g, '')
+  return `${whole}${separator}${fraction}`
+}
+
+function parseDecimalDraft(raw: string) {
+  const normalized = raw.trim().replace(',', '.')
+  if (!normalized || normalized === '.') return null
+  const parsed = Number(normalized)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 function NumericInputField({
   label,
   value,
   onChange,
   min,
   max,
+  decimals = 0,
 }: {
   label: string
   value: number
   onChange: (value: number) => void
   min: number
   max: number
+  decimals?: 0 | 1 | 2
 }) {
   const [focused, setFocused] = useState(false)
   const [draft, setDraft] = useState(String(value))
+  const displayValue = decimals > 0 ? formatDecimalValue(value, decimals) : String(Math.round(value))
 
   useEffect(() => {
-    if (!focused) setDraft(String(value))
-  }, [value, focused])
+    if (!focused) setDraft(displayValue)
+  }, [displayValue, focused])
 
   return (
     <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
       <span style={{ fontWeight: 600 }}>{label}</span>
       <input
         type="text"
-        inputMode="numeric"
+        inputMode={decimals > 0 ? 'decimal' : 'numeric'}
         autoComplete="off"
-        value={focused ? draft : String(value)}
+        value={focused ? draft : displayValue}
         onFocus={() => {
           setFocused(true)
-          setDraft(String(value))
+          setDraft(displayValue)
         }}
         onChange={event => {
-          const digitsOnly = event.target.value.replace(/[^\d]/g, '')
-          setDraft(digitsOnly)
+          const next = decimals > 0
+            ? sanitizeDecimalDraft(event.target.value)
+            : event.target.value.replace(/[^\d]/g, '')
+          setDraft(next)
         }}
         onBlur={() => {
           setFocused(false)
           if (draft.trim() === '') {
-            setDraft(String(value))
+            setDraft(displayValue)
             return
           }
-          onChange(clampInt(Number(draft), min, max))
+          const parsed = decimals > 0 ? parseDecimalDraft(draft) : Number(draft)
+          if (parsed == null || !Number.isFinite(parsed)) {
+            setDraft(displayValue)
+            return
+          }
+          onChange(
+            decimals > 0
+              ? clampDecimal(parsed, min, max, decimals)
+              : clampInt(parsed, min, max),
+          )
         }}
         onKeyDown={event => {
           if (event.key === 'Enter') {
@@ -99,16 +142,16 @@ export default function BarcodePrintFields({ settings, onChange, compact = false
 
       {settings.paperPresetId === 'custom' && (
         <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: 10 }}>
-          <NumericInputField label="Ancho hoja (mm)" value={settings.pageWidthMm} onChange={value => patch({ pageWidthMm: value })} min={30} max={500} />
-          <NumericInputField label="Alto hoja (mm)" value={settings.pageHeightMm} onChange={value => patch({ pageHeightMm: value })} min={20} max={500} />
+          <NumericInputField label="Ancho hoja (mm)" value={settings.pageWidthMm} onChange={value => patch({ pageWidthMm: value })} min={30} max={500} decimals={1} />
+          <NumericInputField label="Alto hoja (mm)" value={settings.pageHeightMm} onChange={value => patch({ pageHeightMm: value })} min={20} max={500} decimals={1} />
           <NumericInputField label="Columnas" value={settings.columns} onChange={value => patch({ columns: value })} min={1} max={10} />
           <NumericInputField label="Filas" value={settings.rows} onChange={value => patch({ rows: value })} min={1} max={20} />
-          <NumericInputField label="Ancho etiqueta (mm)" value={settings.labelWidthMm} onChange={value => patch({ labelWidthMm: value })} min={20} max={300} />
-          <NumericInputField label="Alto etiqueta (mm)" value={settings.labelHeightMm} onChange={value => patch({ labelHeightMm: value })} min={15} max={300} />
-          <NumericInputField label="Margen superior (mm)" value={settings.marginTopMm} onChange={value => patch({ marginTopMm: value })} min={0} max={80} />
-          <NumericInputField label="Margen izquierdo (mm)" value={settings.marginLeftMm} onChange={value => patch({ marginLeftMm: value })} min={0} max={80} />
-          <NumericInputField label="Separación columnas (mm)" value={settings.columnGapMm} onChange={value => patch({ columnGapMm: value })} min={0} max={40} />
-          <NumericInputField label="Separación filas (mm)" value={settings.rowGapMm} onChange={value => patch({ rowGapMm: value })} min={0} max={40} />
+          <NumericInputField label="Ancho etiqueta (mm)" value={settings.labelWidthMm} onChange={value => patch({ labelWidthMm: value })} min={20} max={300} decimals={1} />
+          <NumericInputField label="Alto etiqueta (mm)" value={settings.labelHeightMm} onChange={value => patch({ labelHeightMm: value })} min={15} max={300} decimals={1} />
+          <NumericInputField label="Margen superior (mm)" value={settings.marginTopMm} onChange={value => patch({ marginTopMm: value })} min={0} max={80} decimals={1} />
+          <NumericInputField label="Margen izquierdo (mm)" value={settings.marginLeftMm} onChange={value => patch({ marginLeftMm: value })} min={0} max={80} decimals={1} />
+          <NumericInputField label="Separación columnas (mm)" value={settings.columnGapMm} onChange={value => patch({ columnGapMm: value })} min={0} max={40} decimals={1} />
+          <NumericInputField label="Separación filas (mm)" value={settings.rowGapMm} onChange={value => patch({ rowGapMm: value })} min={0} max={40} decimals={1} />
         </div>
       )}
 

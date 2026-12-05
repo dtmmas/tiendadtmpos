@@ -181,6 +181,10 @@ function clampNumber(value: number, min: number, max: number, fallback: number) 
   return Math.min(max, Math.max(min, value))
 }
 
+function roundMm(value: number) {
+  return Math.round(value * 10) / 10
+}
+
 export function loadBarcodePrintSettings(): BarcodePrintSettings {
   try {
     const raw = localStorage.getItem(BARCODE_PRINT_SETTINGS_KEY)
@@ -201,16 +205,16 @@ export function saveBarcodePrintSettings(settings: BarcodePrintSettings) {
 export function normalizeBarcodePrintSettings(input: BarcodePrintSettings): BarcodePrintSettings {
   return {
     paperPresetId: input.paperPresetId || 'thermal-58',
-    pageWidthMm: clampNumber(input.pageWidthMm, 30, 500, 58),
-    pageHeightMm: clampNumber(input.pageHeightMm, 20, 500, 32),
-    marginTopMm: clampNumber(input.marginTopMm, 0, 80, 2),
-    marginLeftMm: clampNumber(input.marginLeftMm, 0, 80, 2),
-    columns: clampNumber(input.columns, 1, 10, 1),
-    rows: clampNumber(input.rows, 1, 20, 1),
-    labelWidthMm: clampNumber(input.labelWidthMm, 20, 300, 54),
-    labelHeightMm: clampNumber(input.labelHeightMm, 15, 300, 28),
-    columnGapMm: clampNumber(input.columnGapMm, 0, 40, 0),
-    rowGapMm: clampNumber(input.rowGapMm, 0, 40, 0),
+    pageWidthMm: roundMm(clampNumber(input.pageWidthMm, 30, 500, 58)),
+    pageHeightMm: roundMm(clampNumber(input.pageHeightMm, 20, 500, 32)),
+    marginTopMm: roundMm(clampNumber(input.marginTopMm, 0, 80, 2)),
+    marginLeftMm: roundMm(clampNumber(input.marginLeftMm, 0, 80, 2)),
+    columns: Math.round(clampNumber(input.columns, 1, 10, 1)),
+    rows: Math.round(clampNumber(input.rows, 1, 20, 1)),
+    labelWidthMm: roundMm(clampNumber(input.labelWidthMm, 20, 300, 54)),
+    labelHeightMm: roundMm(clampNumber(input.labelHeightMm, 15, 300, 28)),
+    columnGapMm: roundMm(clampNumber(input.columnGapMm, 0, 40, 0)),
+    rowGapMm: roundMm(clampNumber(input.rowGapMm, 0, 40, 0)),
     encodeSource: input.encodeSource === 'sku' || input.encodeSource === 'auto' ? input.encodeSource : 'productCode',
     barcodeFormat:
       input.barcodeFormat === 'CODE128' || input.barcodeFormat === 'CODE39' || input.barcodeFormat === 'EAN13'
