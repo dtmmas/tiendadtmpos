@@ -11,6 +11,7 @@ import {
   type BarcodePrintItem,
   type BarcodePrintSettings,
 } from '../utils/barcodePrint'
+import { formatMoney } from '../utils/currency'
 
 type Props = {
   open: boolean
@@ -34,10 +35,18 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
   const encodedPreview = primaryItem ? resolveBarcodeValue(primaryItem, settings.encodeSource) : ''
   const previewSvg = useMemo(
     () => (encodedPreview ? createBarcodeSvg(encodedPreview, settings) : ''),
-    [encodedPreview, settings],
+    [encodedPreview, settings.barcodeFormat, settings.barcodeHeight, settings.barcodeWidth, settings.fontSizePt],
   )
 
   const missingCodeCount = items.filter(item => !resolveBarcodeValue(item, settings.encodeSource)).length
+  const previewSecondaryLine = primaryItem && settings.showSkuSecondary
+    ? settings.encodeSource === 'sku'
+      ? (primaryItem.productCode ? `Código: ${primaryItem.productCode}` : '')
+      : (primaryItem.sku ? `SKU: ${primaryItem.sku}` : '')
+    : ''
+  const previewScaleMm = 2.4
+  const previewLabelWidthPx = Math.min(280, Math.round(settings.labelWidthMm * previewScaleMm))
+  const previewLabelMinHeightPx = Math.min(220, Math.round(settings.labelHeightMm * previewScaleMm))
 
   if (!open) return null
 
@@ -106,22 +115,57 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.1fr) minmax(260px, 0.9fr)', gap: 16 }}>
           <BarcodePrintFields settings={settings} onChange={updateSettings} />
           <div style={{ border: '1px solid var(--border)', borderRadius: 14, padding: 14, background: 'var(--bg)', display: 'grid', gap: 10, alignContent: 'start' }}>
-            <div style={{ fontWeight: 700 }}>Vista previa</div>
-            {primaryItem?.name && settings.showProductName && (
-              <div style={{ fontSize: 13, fontWeight: 700, lineHeight: 1.3 }}>{primaryItem.name}</div>
-            )}
-            <div style={{ minHeight: 70, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#fff', borderRadius: 10, padding: 8 }}>
-              {previewSvg ? (
-                <div dangerouslySetInnerHTML={{ __html: previewSvg }} />
-              ) : (
-                <div style={{ color: '#b91c1c', fontSize: 13, textAlign: 'center' }}>
-                  Sin código disponible para codificar.
-                </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
+              <div style={{ fontWeight: 700 }}>Vista previa</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'right' }}>
+                {settings.labelWidthMm} × {settings.labelHeightMm} mm
+                {settings.paperPresetId === 'custom' ? ` · hoja ${settings.pageWidthMm}×${settings.pageHeightMm}` : ''}
+              </div>
+            </div>
+            <div
+              style={{
+                width: previewLabelWidthPx,
+                maxWidth: '100%',
+                minHeight: Math.max(72, previewLabelMinHeightPx),
+                margin: '0 auto',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                textAlign: 'center',
+                background: '#fff',
+                borderRadius: 10,
+                border: '1px dashed var(--border)',
+                padding: 8,
+                overflow: 'hidden',
+              }}
+            >
+              {primaryItem?.name && settings.showProductName && (
+                <div style={{ fontSize: settings.fontSizePt + 3, fontWeight: 700, lineHeight: 1.2, width: '100%' }}>{primaryItem.name}</div>
+              )}
+              <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: settings.barcodeHeight }}>
+                {previewSvg ? (
+                  <div style={{ maxWidth: '100%' }} dangerouslySetInnerHTML={{ __html: previewSvg }} />
+                ) : (
+                  <div style={{ color: '#b91c1c', fontSize: 13 }}>
+                    Sin código disponible para codificar.
+                  </div>
+                )}
+              </div>
+              {settings.showCodeText && encodedPreview && (
+                <div style={{ fontFamily: 'Consolas, Monaco, monospace', fontWeight: 700, fontSize: settings.fontSizePt + 1 }}>{encodedPreview}</div>
+              )}
+              {previewSecondaryLine && (
+                <div style={{ fontSize: settings.fontSizePt, color: 'var(--muted)' }}>{previewSecondaryLine}</div>
+              )}
+              {settings.showPrice && primaryItem && (
+                <div style={{ fontSize: settings.fontSizePt + 2, fontWeight: 800 }}>{formatMoney(primaryItem.price ?? 0, currency)}</div>
               )}
             </div>
-            {settings.showCodeText && encodedPreview && (
-              <div style={{ fontFamily: 'Consolas, Monaco, monospace', fontWeight: 700, fontSize: 13 }}>{encodedPreview}</div>
-            )}
+            <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center' }}>
+              Copias: {settings.copiesPerProduct} · Barras: {settings.barcodeHeight}px
+            </div>
             {missingCodeCount > 0 && (
               <div style={{ fontSize: 12, color: '#b45309' }}>
                 {missingCodeCount} producto(s) sin código/SKU para imprimir con la configuración actual.

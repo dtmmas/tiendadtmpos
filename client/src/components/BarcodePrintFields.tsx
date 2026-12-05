@@ -88,6 +88,15 @@ function NumericInputField({
             ? sanitizeDecimalDraft(event.target.value)
             : event.target.value.replace(/[^\d]/g, '')
           setDraft(next)
+
+          const parsed = decimals > 0 ? parseDecimalDraft(next) : (next === '' ? null : Number(next))
+          if (parsed != null && Number.isFinite(parsed)) {
+            onChange(
+              decimals > 0
+                ? clampDecimal(parsed, min, max, decimals)
+                : clampInt(parsed, min, max),
+            )
+          }
         }}
         onBlur={() => {
           setFocused(false)
