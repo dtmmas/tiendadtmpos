@@ -10,6 +10,8 @@ import { getWarehouseHighlightStyle } from '../utils/warehouseHighlight'
 import MobileBarcodeScannerButton from '../components/MobileBarcodeScannerButton'
 import ProductImageManager from '../components/ProductImageManager'
 import CatalogPdfModal from '../components/CatalogPdfModal'
+import BarcodePrintModal from '../components/BarcodePrintModal'
+import type { BarcodePrintItem } from '../utils/barcodePrint'
 import {
   ProductImageDraft,
   ProductImageRecord,
@@ -526,6 +528,8 @@ export default function Products() {
   const [catalogPdfCategoryId, setCatalogPdfCategoryId] = useState<number | null>(null)
   const [catalogPdfSubcategoryId, setCatalogPdfSubcategoryId] = useState<number | null>(null)
   const [catalogPdfBrandId, setCatalogPdfBrandId] = useState<number | null>(null)
+  const [barcodePrintOpen, setBarcodePrintOpen] = useState(false)
+  const [barcodePrintItems, setBarcodePrintItems] = useState<BarcodePrintItem[]>([])
   const [catalogStockProduct, setCatalogStockProduct] = useState<Product | null>(null)
   const [catalogWarehouseStock, setCatalogWarehouseStock] = useState<WarehouseStockRow[]>([])
   const [catalogVariantSummaries, setCatalogVariantSummaries] = useState<any[]>([])
@@ -1522,6 +1526,17 @@ export default function Products() {
     setCostHistoryRows([])
     setCostHistoryError(null)
     setCostHistoryLoading(false)
+  }
+
+  function openBarcodePrint(product: { id?: number; name: string; productCode?: string; sku?: string; price?: number }) {
+    setBarcodePrintItems([{
+      id: product.id,
+      name: product.name,
+      productCode: product.productCode,
+      sku: product.sku,
+      price: product.price,
+    }])
+    setBarcodePrintOpen(true)
   }
 
   async function openCostHistory(product: { id: number; name: string; productCode?: string; cost?: number; avgCost?: number; lastCost?: number }) {
@@ -2648,6 +2663,11 @@ export default function Products() {
                     </div>
 
                     <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 2 }}>
+                    <button className="icon-btn" title="Código de barras" aria-label="Código de barras" onClick={() => openBarcodePrint(p)}>
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                        <path d="M4 5h1v14H4V5zm3 0h2v14H7V5zm4 0h1v14h-1V5zm3 0h3v14h-3V5zm5 0h1v14h-1V5z" fill="currentColor"/>
+                      </svg>
+                    </button>
                     <button className="icon-btn" title="Ver detalles" aria-label="Ver detalles" onClick={() => openDetails(p.id)}>
                       <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5c-7 0-11 7-11 7s4 7 11 7 11-7 11-7-4-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" fill="currentColor"/></svg>
                     </button>
@@ -2809,6 +2829,11 @@ export default function Products() {
                       </td>
                       <td style={{ padding: 8 }}>
                         <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="icon-btn" title="Código de barras" aria-label="Código de barras" onClick={() => openBarcodePrint(p)}>
+                            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                              <path d="M4 5h1v14H4V5zm3 0h2v14H7V5zm4 0h1v14h-1V5zm3 0h3v14h-3V5zm5 0h1v14h-1V5z" fill="currentColor"/>
+                            </svg>
+                          </button>
                           <button className="icon-btn" title="Ver detalles" aria-label="Ver detalles" onClick={() => openDetails(p.id)}>
                             <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5c-7 0-11 7-11 7s4 7 11 7 11-7 11-7-4-7-11-7zm0 11a4 4 0 1 1 0-8 4 4 0 0 1 0 8z" fill="currentColor"/></svg>
                           </button>
@@ -3538,14 +3563,31 @@ export default function Products() {
                   Vista resumida de informacion comercial e inventario.
                 </div>
               </div>
-              <button
-                onClick={() => { setShowDetails(false); setDetails(null); setDetailsError(null); }}
-                style={{ width: 38, height: 38, borderRadius: 999, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}
-                aria-label="Cerrar detalle"
-                title="Cerrar"
-              >
-                ×
-              </button>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                {details && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    onClick={() => openBarcodePrint({
+                      id: details.id,
+                      name: details.name,
+                      productCode: details.productCode,
+                      sku: details.sku,
+                      price: details.price,
+                    })}
+                  >
+                    Código de barras
+                  </button>
+                )}
+                <button
+                  onClick={() => { setShowDetails(false); setDetails(null); setDetailsError(null); }}
+                  style={{ width: 38, height: 38, borderRadius: 999, border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--text)', cursor: 'pointer', fontSize: 18, lineHeight: 1 }}
+                  aria-label="Cerrar detalle"
+                  title="Cerrar"
+                >
+                  ×
+                </button>
+              </div>
             </div>
             {detailsLoading && <div>Cargando detalles...</div>}
             {detailsError && <div style={{ color: '#ef4444' }}>{detailsError}</div>}
@@ -4505,6 +4547,16 @@ export default function Products() {
         onSelectAll={selectAllCatalogPdfVisibleProducts}
         onClearSelection={clearCatalogPdfSelection}
         onGenerate={() => void generateCatalogPdfFile()}
+      />
+      <BarcodePrintModal
+        open={barcodePrintOpen}
+        items={barcodePrintItems}
+        currency={currency}
+        companyName={config?.name}
+        onClose={() => {
+          setBarcodePrintOpen(false)
+          setBarcodePrintItems([])
+        }}
       />
       {imageViewer && (
         <div

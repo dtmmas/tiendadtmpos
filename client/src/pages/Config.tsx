@@ -4,6 +4,13 @@ import { api } from '../api'
 import { useAuthStore } from '../store/auth'
 import { useConfigStore } from '../store/config'
 import { getWarehouseHighlightStyle } from '../utils/warehouseHighlight'
+import BarcodePrintFields from '../components/BarcodePrintFields'
+import {
+  loadBarcodePrintSettings,
+  normalizeBarcodePrintSettings,
+  saveBarcodePrintSettings,
+  type BarcodePrintSettings,
+} from '../utils/barcodePrint'
 
 interface TrackedInventoryAuditDifference {
   warehouseId: number
@@ -182,6 +189,8 @@ export default function Config() {
   const [runningTrackedAutoCorrect, setRunningTrackedAutoCorrect] = useState(false)
   const [trackedAudit, setTrackedAudit] = useState<TrackedInventoryAuditResponse | null>(null)
   const [trackedAutoCorrect, setTrackedAutoCorrect] = useState<TrackedInventoryAutoCorrectResponse | null>(null)
+  const [barcodePrintSettings, setBarcodePrintSettings] = useState<BarcodePrintSettings>(() => loadBarcodePrintSettings())
+  const [barcodeSettingsSavedAt, setBarcodeSettingsSavedAt] = useState<number | null>(null)
 
   useEffect(() => {
     fetchConfig()
@@ -508,6 +517,37 @@ export default function Config() {
                 <button type="submit" className="primary-btn" style={{ width: isMobileViewport ? '100%' : 'auto' }} disabled={saving}>{saving ? 'Guardando...' : 'Guardar'}</button>
               </div>
             </form>
+          </div>
+
+          <div style={{ background: 'var(--modal)', border: '1px solid var(--border)', borderRadius: 16, padding: isMobileViewport ? 16 : 20 }}>
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontWeight: 700, fontSize: 18 }}>Etiquetas y códigos de barras</div>
+              <div style={{ color: 'var(--muted)', fontSize: 13, marginTop: 4 }}>
+                Configuración por defecto para imprimir etiquetas desde Productos (tipo de hoja, columnas y contenido).
+                Se guarda en este navegador.
+              </div>
+            </div>
+            <BarcodePrintFields
+              settings={barcodePrintSettings}
+              compact={isMobileViewport}
+              onChange={next => setBarcodePrintSettings(normalizeBarcodePrintSettings(next))}
+            />
+            <div style={{ display: 'flex', justifyContent: isMobileViewport ? 'stretch' : 'flex-end', marginTop: 16, gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              {barcodeSettingsSavedAt && (
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>Preferencias guardadas.</span>
+              )}
+              <button
+                type="button"
+                className="primary-btn"
+                style={{ width: isMobileViewport ? '100%' : 'auto' }}
+                onClick={() => {
+                  saveBarcodePrintSettings(barcodePrintSettings)
+                  setBarcodeSettingsSavedAt(Date.now())
+                }}
+              >
+                Guardar configuración de etiquetas
+              </button>
+            </div>
           </div>
 
           {isAdmin && (
