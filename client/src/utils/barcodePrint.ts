@@ -451,9 +451,76 @@ export function buildBarcodePrintDocumentHtml(
 </head>
 <body>
   ${pages.join('')}
-  <script>window.addEventListener('load', () => { setTimeout(() => window.print(), 250); });</script>
 </body>
 </html>`
+}
+
+function schedulePrint(targetWindow: Window) {
+  const runPrint = () => {
+    try {
+      targetWindow.focus()
+      targetWindow.print()
+    } catch {}
+  }
+  if (targetWindow.document.readyState === 'complete') {
+    setTimeout(runPrint, 200)
+    return
+  }
+  targetWindow.addEventListener('load', () => setTimeout(runPrint, 200), { once: true })
+}
+
+function printHtmlDocument(html: string): boolean {
+  if (typeof document === 'undefined') return false
+
+  const iframe = document.createElement('iframe')
+  iframe.setAttribute('title', 'Impresión de etiquetas')
+  iframe.setAttribute('aria-hidden', 'true')
+  iframe.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none;'
+  document.body.appendChild(iframe)
+
+  const frameWindow = iframe.contentWindow
+  const frameDoc = iframe.contentDocument || frameWindow?.document
+  if (frameWindow && frameDoc) {
+    try {
+      frameDoc.open()
+      frameDoc.write(html)
+      frameDoc.close()
+      schedulePrint(frameWindow)
+      const cleanup = () => {
+        try {
+          iframe.remove()
+        } catch {}
+      }
+      frameWindow.addEventListener('afterprint', cleanup, { once: true })
+      setTimeout(cleanup, 120_000)
+      return true
+    } catch {
+      iframe.remove()
+    }
+  } else {
+    iframe.remove()
+  }
+
+  try {
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+    const blobUrl = URL.createObjectURL(blob)
+    const printWindow = window.open(blobUrl, '_blank', 'width=900,height=700')
+    if (!printWindow) {
+      URL.revokeObjectURL(blobUrl)
+      return false
+    }
+    printWindow.addEventListener(
+      'load',
+      () => {
+        URL.revokeObjectURL(blobUrl)
+        schedulePrint(printWindow)
+      },
+      { once: true },
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function printBarcodeLabels(
@@ -466,10 +533,5 @@ export function printBarcodeLabels(
   if (printable.length === 0) return false
 
   const html = buildBarcodePrintDocumentHtml(printable, settings, currency, companyName)
-  const printWindow = window.open('', '_blank', 'noopener,noreferrer,width=900,height=700')
-  if (!printWindow) return false
-  printWindow.document.open()
-  printWindow.document.write(html)
-  printWindow.document.close()
-  return true
+  return printHtmlDocument(html)
 }

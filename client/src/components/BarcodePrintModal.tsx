@@ -58,7 +58,7 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
       setError(
         missingCodeCount > 0
           ? 'No hay código de producto o SKU para generar el código de barras. Completa el código en el producto.'
-          : 'No se pudo abrir la ventana de impresión. Permite ventanas emergentes e inténtalo de nuevo.',
+          : 'No se pudo preparar la impresión. Vuelve a intentar; si el navegador bloquea ventanas emergentes, permite temporales para este sitio.',
       )
     }
   }
