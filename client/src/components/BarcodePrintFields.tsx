@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   BARCODE_PAPER_PRESETS,
   applyPaperPreset,
@@ -13,24 +14,60 @@ type Props = {
   compact?: boolean
 }
 
-function numberField(
-  label: string,
-  value: number,
-  onChange: (value: number) => void,
-  min = 0,
-  max = 999,
-  step = 1,
-) {
+function clampInt(value: number, min: number, max: number) {
+  if (!Number.isFinite(value)) return min
+  return Math.min(max, Math.max(min, Math.round(value)))
+}
+
+function NumericInputField({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+}: {
+  label: string
+  value: number
+  onChange: (value: number) => void
+  min: number
+  max: number
+}) {
+  const [focused, setFocused] = useState(false)
+  const [draft, setDraft] = useState(String(value))
+
+  useEffect(() => {
+    if (!focused) setDraft(String(value))
+  }, [value, focused])
+
   return (
     <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
       <span style={{ fontWeight: 600 }}>{label}</span>
       <input
-        type="number"
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={event => onChange(Number(event.target.value))}
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        value={focused ? draft : String(value)}
+        onFocus={() => {
+          setFocused(true)
+          setDraft(String(value))
+        }}
+        onChange={event => {
+          const digitsOnly = event.target.value.replace(/[^\d]/g, '')
+          setDraft(digitsOnly)
+        }}
+        onBlur={() => {
+          setFocused(false)
+          if (draft.trim() === '') {
+            setDraft(String(value))
+            return
+          }
+          onChange(clampInt(Number(draft), min, max))
+        }}
+        onKeyDown={event => {
+          if (event.key === 'Enter') {
+            event.currentTarget.blur()
+          }
+        }}
         style={{ width: '100%', boxSizing: 'border-box' }}
       />
     </label>
@@ -62,16 +99,16 @@ export default function BarcodePrintFields({ settings, onChange, compact = false
 
       {settings.paperPresetId === 'custom' && (
         <div style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: 10 }}>
-          {numberField('Ancho hoja (mm)', settings.pageWidthMm, value => patch({ pageWidthMm: value }), 30, 500)}
-          {numberField('Alto hoja (mm)', settings.pageHeightMm, value => patch({ pageHeightMm: value }), 20, 500)}
-          {numberField('Columnas', settings.columns, value => patch({ columns: value }), 1, 10)}
-          {numberField('Filas', settings.rows, value => patch({ rows: value }), 1, 20)}
-          {numberField('Ancho etiqueta (mm)', settings.labelWidthMm, value => patch({ labelWidthMm: value }), 20, 300)}
-          {numberField('Alto etiqueta (mm)', settings.labelHeightMm, value => patch({ labelHeightMm: value }), 15, 300)}
-          {numberField('Margen superior (mm)', settings.marginTopMm, value => patch({ marginTopMm: value }), 0, 80)}
-          {numberField('Margen izquierdo (mm)', settings.marginLeftMm, value => patch({ marginLeftMm: value }), 0, 80)}
-          {numberField('Separación columnas (mm)', settings.columnGapMm, value => patch({ columnGapMm: value }), 0, 40)}
-          {numberField('Separación filas (mm)', settings.rowGapMm, value => patch({ rowGapMm: value }), 0, 40)}
+          <NumericInputField label="Ancho hoja (mm)" value={settings.pageWidthMm} onChange={value => patch({ pageWidthMm: value })} min={30} max={500} />
+          <NumericInputField label="Alto hoja (mm)" value={settings.pageHeightMm} onChange={value => patch({ pageHeightMm: value })} min={20} max={500} />
+          <NumericInputField label="Columnas" value={settings.columns} onChange={value => patch({ columns: value })} min={1} max={10} />
+          <NumericInputField label="Filas" value={settings.rows} onChange={value => patch({ rows: value })} min={1} max={20} />
+          <NumericInputField label="Ancho etiqueta (mm)" value={settings.labelWidthMm} onChange={value => patch({ labelWidthMm: value })} min={20} max={300} />
+          <NumericInputField label="Alto etiqueta (mm)" value={settings.labelHeightMm} onChange={value => patch({ labelHeightMm: value })} min={15} max={300} />
+          <NumericInputField label="Margen superior (mm)" value={settings.marginTopMm} onChange={value => patch({ marginTopMm: value })} min={0} max={80} />
+          <NumericInputField label="Margen izquierdo (mm)" value={settings.marginLeftMm} onChange={value => patch({ marginLeftMm: value })} min={0} max={80} />
+          <NumericInputField label="Separación columnas (mm)" value={settings.columnGapMm} onChange={value => patch({ columnGapMm: value })} min={0} max={40} />
+          <NumericInputField label="Separación filas (mm)" value={settings.rowGapMm} onChange={value => patch({ rowGapMm: value })} min={0} max={40} />
         </div>
       )}
 
@@ -99,8 +136,8 @@ export default function BarcodePrintFields({ settings, onChange, compact = false
             <option value="EAN13">EAN-13 (solo números)</option>
           </select>
         </label>
-        {numberField('Copias por producto', settings.copiesPerProduct, value => patch({ copiesPerProduct: value }), 1, 500)}
-        {numberField('Altura barras (px)', settings.barcodeHeight, value => patch({ barcodeHeight: value }), 24, 120)}
+        <NumericInputField label="Copias por producto" value={settings.copiesPerProduct} onChange={value => patch({ copiesPerProduct: value })} min={1} max={500} />
+        <NumericInputField label="Altura barras (px)" value={settings.barcodeHeight} onChange={value => patch({ barcodeHeight: value })} min={24} max={120} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: compact ? '1fr' : 'repeat(2, minmax(0, 1fr))', gap: 8, fontSize: 13 }}>
