@@ -65,6 +65,9 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="barcode-print-modal-title"
       style={{
         position: 'fixed',
         inset: 0,
@@ -75,7 +78,6 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
         justifyContent: 'center',
         padding: 16,
       }}
-      onClick={onClose}
     >
       <div
         style={{
@@ -88,11 +90,10 @@ export default function BarcodePrintModal({ open, items, currency, companyName, 
           padding: 18,
           boxShadow: '0 24px 48px rgba(15, 23, 42, 0.28)',
         }}
-        onClick={event => event.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 14 }}>
           <div>
-            <h3 style={{ margin: 0 }}>Código de barras e impresión</h3>
+            <h3 id="barcode-print-modal-title" style={{ margin: 0 }}>Código de barras e impresión</h3>
             <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 4 }}>
               {items.length === 1
                 ? `Producto: ${items[0].name}`
